@@ -1,24 +1,31 @@
 #include <stdio.h>
-#include <string.h>
+#include <stdlib.h>
 #include <sys/types.h>
 #include <sys/ipc.h>
-#include <sys/msg.h>
+#include <sys/sem.h>
+#include <sys/shm.h>
 
-typedef struct
+#define LG_CHAINE 256
+
+typedef union semun
 {
-    long type;
-    char texte[256];
-} message_t;
+    int val;
+    struct semid_ds *buffer;
+    unsigned short int *table;
+} semun_t;
 
 int main(int argc, char *argv[])
 {
     key_t key;
-    message_t message;
-    int file;
-
-    if (argc != 4)
+    int sem;
+    int shm;
+    struct sembuf sembuf;
+    semun_t u_semun;
+    char *chaire = NULL;
+    unsigned short table[1];
+    if (argc != 2)
     {
-        fprintf(stderr, "La syntaxe doit etre : %s fichier_Clé type message \n", argv[0]);
+        fprintf(stderr, "Syntaxe : %s fichier_clé \n", argv[0]);
         exit(1);
     }
     if ((key = ftok(argv[1], 0)) == -1)
@@ -26,22 +33,9 @@ int main(int argc, char *argv[])
         perror("ftok");
         exit(1);
     }
-    if ((sscanf(argv[2], "%ld", &(message.type)) != 1 || (message.type) <= 0))
+    if ((shm = shmget(key, LG_CHAINE, IPC_CREAT | 0600)) == -1)
     {
-        fprintf(stderr, "Type invalide");
+        perror("shmget");
         exit(1);
     }
-    strncpy(message.texte, argv[3], 255);
-    message.texte[255] = '\0';
-    if ((file = msgget(key, IPC_CREAT | 0600)) == -1)
-    {
-        perror("msgget");
-        exit(1);
-    }
-    if (msgsnd(file, (void *)&message, 256, 0) < 0)
-    {
-        perror("msgsnd");
-        exit(1);
-    }
-    return 0;
 }
