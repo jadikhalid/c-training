@@ -21,7 +21,7 @@ int main(int argc, char *argv[])
     int shm;
     struct sembuf sembuf;
     semun_t u_semun;
-    char *chaire = NULL;
+    char *chaine = NULL;
     unsigned short table[1];
     if (argc != 2)
     {
@@ -38,4 +38,40 @@ int main(int argc, char *argv[])
         perror("shmget");
         exit(1);
     }
+    if ((chaine = shmat(shm, NULL, 0)) == (void *)-1)
+    {
+        perror("shmat");
+        exit(1);
+    }
+    if ((sem = semget(key, 1, 0)) == -1)
+    {
+        if ((sem = semget(key, 1, IPC_CREAT | IPC_EXCL | 0600)) == -1)
+        {
+            perror("semget");
+            exit(1);
+        }
+        chaine[0] = '\0';
+        table[0] = 1;
+        u_semun.table = table;
+        if (semctl(sem, 0, SETALL, u_semun) < 0)
+            perror("semctl");
+    }
+    sembuf.sem_num = 0;
+    sembuf.sem_op = -1;
+    sembuf.sem_flg = SEM_UNDO;
+    if (semop(sem, &sembuf, 1) < 0)
+    {
+        perror("semop");
+        exit(1);
+    }
+    fprintf(stdout, "> ");
+    fgets(chaine, LG_CHAINE, stdin);
+
+    sembuf.sem_op = 1;
+    if (semop(sem, &sembuf, 1) < 0)
+    {
+        perror("semop");
+        exit(1);
+    }
+    return 0;
 }
