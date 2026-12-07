@@ -1,46 +1,25 @@
-#define _DEFAULT_SOURCE
+#define _GNU_SOURCE
 
-#include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <unistd.h>
+
+void gestionnaire(int signum, siginfo_t *info, void *vide)
+{
+    char ligne[256];
+    ssize_t lg;
+    if (info->si_code == SI_SIGIO || info->si_code == POLL_IN)
+        if ((lg = read(info->si_fd, ligne, sizeof(ligne) - 1)) > 0)
+        {
+            ligne[lg] = '\0';
+            fprintf(stdout, "Lu : %s", ligne);
+        }
+}
 
 int main(void)
 {
-    int tube[2];
-    char c;
+    struct sigaction action;
 
-    if (pipe(tube) != 0)
-    {
-        perror("pipe");
-        return EXIT_FAILURE;
-    }
-
-    switch (fork())
-    {
-    case -1:
-        perror("fork");
-        exit(1);
-    case 0: /*fils:écriture*/
-        close(tube[0]);
-        while (1)
-        {
-            write(tube[1], &c, 1);
-            usleep(700000);
-        }
-    default: /*pere : lecture*/
-        close(tube[1]);
-        fcntl(tube[0], F_SETFL, fcntl(tube[0], F_GETFL) | O_NONBLOCK);
-        while (1)
-        {
-            if (read(tube[0], &c, 1) == 1)
-                printf("ok \n");
-            else
-                printf("Non \n");
-            usleep(100000);
-        }
-    }
-
-    return EXIT_SUCCESS;
+    action.sa_sigaction = gestionnaire;
 }
