@@ -2,73 +2,102 @@
 
 #include <aio.h>
 #include <errno.h>
-#include <signal.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include <fcntl.h>
 
-#define SIGNAL_IO (SIGRTMIN + 3)
-
-void gestionnaire(int signum, siginfo_t *info, void *vide)
-{
-    int saved_errno = errno;
-    (void)signum;
-    (void)vide;
-
-    if (info != NULL && info->si_code == SI_ASYNCIO)
-    {
-        struct aiocb *cb = info->si_value.sival_ptr;
-        if (cb != NULL && aio_error(cb) != EINPROGRESS)
-        {
-            ssize_t nb_octets = aio_return(cb);
-            if (nb_octets >= 0)
-            {
-                /* Préférer write() ou un flag/pipe en production */
-                fprintf(stdout, "Lecture 1 : %zd octets lus\n", nb_octets);
-            }
-        }
-    }
-
-    errno = saved_errno;
-}
-
-void thread(__sigval_t valeur)
-{
-    struct aiocb *cb;
-    ssize_t nb_octets;
-    cb = valeur.sival_ptr;
-    if (aio_error(cb == EINPROGRESS))
-        return;
-    nb_octets = aio_return(cb);
-    fprintf(stdout, "Lecture 2 : %zd octets lus \n", nb_octets);
-}
+#define NB_OP 10
+#define TAILLE_BUF 256
 
 int main(int argc, char *argv[])
 {
     int fd;
-    struct aiocb cb[3];
-    char buffer[256][3];
-    struct sigaction action;
-    int nb_octets;
+    int i;
+    struct aiocb cb[NB_OP];
+    char buffer[NB_OP][TAILLE_BUF];
+    struct sigevent lio_sigev;
+    struct aiocb *lio[NB_OP];
 
     if (argc != 2)
     {
-        fprintf(stderr, "Syntaxe : %s fichier \n", argv[0]);
-        exit(1);
+        fprintf(stderr, "Syntaxe doit etre : %s fichier\n", argv[0]);
+        exit(EXIT_FAILURE);
     }
+
     if ((fd = open(argv[1], O_RDONLY)) < 0)
     {
         perror("open");
-        exit(1);
+        exit(EXIT_FAILURE);
     }
-    action.sa_sigaction = gestionnaire;
-    action.sa_flags = SA_SIGINFO;
-    sigemptyset(&action.sa_mask);
-    if (sigaction(SIGNAL_IO, &action, NULL) < 0)
+
+    for (i = 0; i < NB_OP; i++)
     {
-        perror("sigaction");
-        exit(1);
+        cb[i].aio_fildes = fd;
+        cb[i].aio_offset = 0;
+        cb[i].aio_buf = buffer[i];
+        cb[i].aio_nbytes = TAILLE_BUF;
+        cb[i].aio_reqprio = NB_OP - i;
+        cb[i].aio_lio_opcode = LIO_READ;
+        cb[i].aio_sigevent.sigev_notify = SIGEV_NONE;
+        lio[i] = &cb[i];
     }
+
+    lio_sigev.sigev_notify = SIGEV_NONE;
+
+    if (lio_listio(LIO_NOWAIT, lio, NB_OP, &lio_sigev) < 0)
+    {
+        perror("lio_listio");
+        close(fd);
+        exit(EXIT_FAILURE);
+    }
+
+    fprintf(stdout, "Lectures lancees\n");
+
+    while (1)
+    {
+        int restantes = 0;
+        for (i = 0; i < NB_OP; i++)
+        {
+            if (lio[i] != NULL)
+                restantes++;
+        }
+        if (restantes == 0)
+            break;
+
+        if (aio_suspend((const struct aiocb *const *)lio, NB_OP, NULL) == 0)
+        {
+            for (i = 0; i < NB_OP; i++)
+            {
+                if (lio[i] != NULL)
+                {
+                    int err = aio_error(lio[i]);
+                    if (err != EINPROGRESS)
+                    {
+                        if (err == 0)
+                        {
+                            ssize_t ret = aio_return(lio[i]);
+                            fprintf(stdout, "Lecture %d : %zd octets\n", i, ret);
+                        }
+                        else
+                        {
+                            errno = err;
+                            perror("aio_error");
+                        }
+                        lio[i] = NULL;
+                    }
+                }
+            }
+        }
+        else if (errno != EINTR)
+        {
+            perror("aio_suspend");
+            close(fd);
+            exit(EXIT_FAILURE);
+        }
+    }
+
+    close(fd);
+    return 0;
 }
