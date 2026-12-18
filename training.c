@@ -1,45 +1,35 @@
-#include <fcntl.h>
+#include <errno.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 int main(int argc, char *argv[])
 {
-    int fd;
-    char buffer[256];
-    int i, j;
+    unsigned short int s_i;
+    unsigned char *ch;
+    size_t i;
 
-    if (argc != 3)
+    if (argc != 2)
     {
-        fprintf(stderr, "La syntaxe doit etre comme cela : %s fichier sync \n", argv[0]);
-        exit(1);
+        fprintf(stderr, "Syntaxe = %s entier\n", argv[0]);
+        return 1;
     }
-    if ((argv[2][0] == 'o') || (argv[2][0] == '0'))
+
+    errno = 0;
+    char *end = NULL;
+    unsigned long val = strtoul(argv[1], &end, 0);
+    if (errno != 0 || end == argv[1] || *end != '\0' || val > USHRT_MAX)
     {
-        fprintf(stdout, "Ecritures synchronisées \n");
-        if ((fd = open(argv[1], O_RDWR | O_CREAT | O_SYNC, 0644)) < 0)
-        {
-            perror("open");
-            exit(1);
-        }
+        fprintf(stderr, "Valeur invalide : %s\n", argv[1]);
+        return 1;
     }
-    else
-    {
-        fprintf(stdout, "Ecritures non synchronisées \n");
-        if ((fd = open(argv[1], O_RDWR | O_CREAT, 0644)) < 0)
-        {
-            perror("open");
-            exit(1);
-        }
-    }
-    for (i = 0; i < 1024; i++)
-        for (j = 0; j < 256; j++)
-            if (write(fd, buffer, 256) < 0)
-            {
-                perror("write");
-                exit(1);
-            }
-    fsync(fd);
-    close(fd);
+
+    s_i = (unsigned short int)val;
+    ch = (unsigned char *)&s_i;
+
+    fprintf(stdout, "%04x représenté ainsi ", s_i);
+    for (i = 0; i < sizeof(s_i); i++)
+        fprintf(stdout, "%02x ", ch[i]);
+    fprintf(stdout, "\n");
     return 0;
 }
