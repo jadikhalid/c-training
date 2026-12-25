@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <netdb.h>
 #include <netinet/in.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,13 +20,11 @@ static int lecture_arguments(int argc, char *argv[],
 {
     const char *liste_options = "a:p:h";
     int option;
-    const char *hote = "localhost";
+    const char *hote = "127.0.0.1";
     const char *port = "2000";
 
     if (adresse == NULL || protocole == NULL)
-    {
         return -1;
-    }
 
     while ((option = getopt(argc, argv, liste_options)) != -1)
     {
@@ -82,52 +81,32 @@ int main(int argc, char *argv[])
     int sock;
     struct sockaddr_in adresse;
     char buffer[LG_BUFFER];
-    ssize_t nb_lus;
+    int nb_lus;
 
-    if (lecture_arguments(argc, argv, &adresse, "tcp") < 0)
-    {
-        return EXIT_FAILURE;
-    }
-
-    sock = socket(AF_INET, SOCK_STREAM, 0);
-    if (sock < 0)
+    if (lecture_arguments(argc, argv, &adresse, "udp") < 0)
+        exit(1);
+    adresse.sin_family = AF_INET;
+    if ((sock = socket(AF_INET, SOCK_DGRAM, 0)) < 0)
     {
         perror("socket");
-        return EXIT_FAILURE;
+        exit(1);
     }
-
-    if (connect(sock, (struct sockaddr *)&adresse, sizeof(adresse)) < 0)
+    if (bind(sock, &adresse, sizeof(struct sockaddr_in)) < 0)
     {
-        perror("connect");
-        close(sock);
-        return EXIT_FAILURE;
+        perror("bind");
+        exit(1);
     }
-
     setvbuf(stdout, NULL, _IONBF, 0);
-
-    while ((nb_lus = read(sock, buffer, sizeof(buffer))) > 0)
+    while (1)
     {
-        size_t total = 0;
-        while (total < (size_t)nb_lus)
+        if ((nb_lus = recv(sock, buffer, LG_BUFFER, 0)) == 0)
+            break;
+        if (nb_lus < 0)
         {
-            ssize_t n = write(STDOUT_FILENO, buffer + total, (size_t)nb_lus - total);
-            if (n < 0)
-            {
-                perror("write");
-                close(sock);
-                return EXIT_FAILURE;
-            }
-            total += (size_t)n;
+            perror("read");
+            break;
         }
+        write(STDOUT_FILENO, buffer, nb_lus);
     }
-
-    if (nb_lus < 0)
-    {
-        perror("read");
-        close(sock);
-        return EXIT_FAILURE;
-    }
-
-    close(sock);
-    return EXIT_SUCCESS;
+    return 0;
 }
