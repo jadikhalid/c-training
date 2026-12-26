@@ -20,7 +20,7 @@ static int lecture_arguments(int argc, char *argv[],
 {
     const char *liste_options = "a:p:h";
     int option;
-    const char *hote = "127.0.0.1";
+    const char *hote = "0.0.0.0";
     const char *port = "2000";
 
     if (adresse == NULL || protocole == NULL)
@@ -76,37 +76,67 @@ static int lecture_arguments(int argc, char *argv[],
     return 0;
 }
 
-int main(int argc, char *argv[])
+static int ecrire_tout(int fd, const char *buf, size_t len)
 {
-    int sock;
-    struct sockaddr_in adresse;
-    char buffer[LG_BUFFER];
-    int nb_lus;
-
-    if (lecture_arguments(argc, argv, &adresse, "udp") < 0)
-        exit(1);
-    adresse.sin_family = AF_INET;
-    if ((sock = socket(AF_INET, SOCK_DGRAM, 0)) < 0)
+    size_t total = 0;
+    while (total < len)
     {
-        perror("socket");
-        exit(1);
-    }
-    if (bind(sock, &adresse, sizeof(struct sockaddr_in)) < 0)
-    {
-        perror("bind");
-        exit(1);
-    }
-    setvbuf(stdout, NULL, _IONBF, 0);
-    while (1)
-    {
-        if ((nb_lus = recv(sock, buffer, LG_BUFFER, 0)) == 0)
-            break;
-        if (nb_lus < 0)
+        ssize_t n = write(fd, buf + total, len - total);
+        if (n < 0)
         {
-            perror("read");
-            break;
+            if (errno == EINTR)
+                continue;
+            return -1;
         }
-        write(STDOUT_FILENO, buffer, nb_lus);
+        total += (size_t)n;
     }
     return 0;
+}
+
+int main(int argc, char *argv[])
+{
+    int sock = -1;
+    struct sockaddr_in adresse;
+    char buffer[LG_BUFFER];
+
+    if (lecture_arguments(argc, argv, &adresse, "udp") < 0)
+        return EXIT_FAILURE;
+
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0)
+    {
+        perror("socket");
+        return EXIT_FAILURE;
+    }
+
+    if (bind(sock, (const struct sockaddr *)&adresse, sizeof(adresse)) < 0)
+    {
+        perror("bind");
+        close(sock);
+        return EXIT_FAILURE;
+    }
+
+    setvbuf(stdout, NULL, _IONBF, 0);
+
+    while (1)
+    {
+        ssize_t nb_lus = recv(sock, buffer, sizeof(buffer), 0);
+        if (nb_lus == 0)
+            continue; /* Datagramme vide en UDP (ne ferme pas la socket) */
+        if (nb_lus < 0)
+        {
+            if (errno == EINTR)
+                continue;
+            perror("recv");
+            close(sock);
+            return EXIT_FAILURE;
+        }
+
+        if (ecrire_tout(STDOUT_FILENO, buffer, (size_t)nb_lus) < 0)
+        {
+            perror("write");
+            close(sock);
+            return EXIT_FAILURE;
+        }
+    }
 }

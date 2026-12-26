@@ -81,7 +81,6 @@ int main(int argc, char *argv[])
     int sock = -1;
     struct sockaddr_in adresse;
     char buffer[LG_BUFFER];
-    ssize_t nb_lus;
 
     if (lecture_arguments(argc, argv, &adresse, "udp") < 0)
         return EXIT_FAILURE;
@@ -95,7 +94,7 @@ int main(int argc, char *argv[])
 
     while (1)
     {
-        nb_lus = read(STDIN_FILENO, buffer, sizeof(buffer));
+        ssize_t nb_lus = read(STDIN_FILENO, buffer, sizeof(buffer));
         if (nb_lus == 0)
             break;
         if (nb_lus < 0)
@@ -111,12 +110,18 @@ int main(int argc, char *argv[])
                                  (const struct sockaddr *)&adresse, sizeof(adresse));
         if (envoyes < 0)
         {
+            if (errno == EINTR)
+                continue;
             perror("sendto");
             close(sock);
             return EXIT_FAILURE;
         }
     }
 
-    close(sock);
+    if (close(sock) < 0)
+    {
+        perror("close");
+        return EXIT_FAILURE;
+    }
     return EXIT_SUCCESS;
 }
